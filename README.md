@@ -40,3 +40,7 @@ Without `gh`, the mod falls back to GitHub's public API. That works for public r
 claude plugin validate .
 claude plugin test .
 ```
+
+## License
+
+MIT. See [LICENSE](LICENSE).
