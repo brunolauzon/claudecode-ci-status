@@ -1,0 +1,12 @@
+{
+  "name": "claudecode-ci-status",
+  "description": "A Claude Code mod that keeps the latest GitHub Actions run in a band above the prompt.",
+  "owner": { "name": "brunolauzon" },
+  "plugins": [
+    {
+      "name": "ci-status",
+      "source": "./",
+      "description": "Keeps the latest GitHub Actions run of the current git project in a band above the prompt."
+    }
+  ]
+}

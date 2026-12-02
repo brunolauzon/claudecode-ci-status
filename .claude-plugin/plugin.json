@@ -1,0 +1,7 @@
+{
+  "name": "ci-status",
+  "version": "0.3.0",
+  "description": "Keeps the latest GitHub Actions run of the current git project in a band above the prompt.",
+  "types": "./types/index.d.ts",
+  "network": { "hosts": ["api.github.com"] }
+}
