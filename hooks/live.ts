@@ -18,6 +18,8 @@ export type CompareResult = Compared | 'unknown' | 'failed'
 
 const SHA = /^[0-9a-f]{7,40}$/i
 const SHA_IN_TEXT = /\b[0-9a-f]{7,40}\b/i
+// Builds often tag the commit: "sha-abc1234", "git:abc1234".
+const SHA_PREFIX = /^(?:sha|git|commit|rev)[-_:=]/i
 const SHA_KEYS = [
   'commit',
   'sha',
@@ -82,8 +84,13 @@ export function parseConfig(text: string): LiveConfig | Problem | null {
   }
 }
 
-const asSha = (value: unknown): string | null =>
-  typeof value === 'string' && SHA.test(value.trim()) ? value.trim() : null
+const asSha = (value: unknown): string | null => {
+  if (typeof value !== 'string') return null
+
+  const bare = value.trim().replace(SHA_PREFIX, '')
+
+  return SHA.test(bare) ? bare : null
+}
 
 const pick = (data: Record<string, unknown>, path: string): string | null => {
   let at: unknown = data

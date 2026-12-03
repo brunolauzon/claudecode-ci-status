@@ -22,7 +22,7 @@ Add `.claude/ci-status.json` to the project:
 }
 ```
 
-The page can return JSON or plain text. The mod looks for a commit in a field named `commit`, `sha`, `git_sha`, `commit_sha`, `revision`, `rev` or `version`, at the top or one level down. For a different field, name it with a dot path:
+The page can return JSON or plain text. The mod looks for a commit in a field named `commit`, `sha`, `git_sha`, `commit_sha`, `revision`, `rev` or `version`, at the top or one level down. A prefix such as `sha-`, `git-`, `commit-` or `rev-` (followed by `-`, `_`, `:` or `=`) is ignored, so `"version": "sha-abc12345"` reads as `abc12345`. For a different field, name it with a dot path:
 
 ```json
 {

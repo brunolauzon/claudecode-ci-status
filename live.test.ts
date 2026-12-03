@@ -25,6 +25,22 @@ test('a commit is found one level down, or by the named field', () => {
   )
 })
 
+test('a commit behind a prefix such as sha- is found, with or without a field', () => {
+  const page = JSON.stringify({ status: 'ok', version: 'sha-abc12345' })
+
+  expect(extractSha(page, null)).toBe('abc12345')
+  expect(extractSha(page, 'version')).toBe('abc12345')
+  expect(extractSha(JSON.stringify({ commit: 'git-abc1234' }), null)).toBe('abc1234')
+  expect(extractSha(JSON.stringify({ commit: 'commit:abc1234' }), null)).toBe('abc1234')
+  expect(extractSha(JSON.stringify({ rev: 'SHA_ABC1234' }), null)).toBe('ABC1234')
+})
+
+test('a version number is not taken for a commit', () => {
+  expect(extractSha(JSON.stringify({ version: '1.2.3' }), null)).toBeNull()
+  expect(extractSha(JSON.stringify({ version: 'sha-xyz' }), null)).toBeNull()
+  expect(extractSha(JSON.stringify({ version: 'v1-abc1234' }), null)).toBeNull()
+})
+
 test('a commit is found in a plain-text page', () => {
   expect(extractSha(`${SHA}\n`, null)).toBe(SHA)
   expect(extractSha('ok build abc1234 healthy', null)).toBe('abc1234')
