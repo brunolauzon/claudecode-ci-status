@@ -1,12 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 380" width="760" height="380" role="img" aria-labelledby="t d">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 760 500" width="760" height="500" role="img" aria-labelledby="t d">
   <title id="t">ci-status band above the Claude Code prompt</title>
-  <desc id="d">Three panels show the band for a passed run, a run in progress and a failed run, each above the prompt box.</desc>
-  <rect x="0.5" y="0.5" width="759" height="379" rx="12" fill="#1e1e1e" stroke="#3a3a3a"/>
+  <desc id="d">Four panels show the band for a passed run, a run in progress, a failed run, and a passed run whose commit is not yet live, each above the prompt box.</desc>
+  <rect x="0.5" y="0.5" width="759" height="499" rx="12" fill="#1e1e1e" stroke="#3a3a3a"/>
 
   <g font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif" font-size="12" fill="#8a8a8a">
     <text x="24" y="34">Run passed</text>
     <text x="24" y="154">Run in progress</text>
     <text x="24" y="274">Run failed</text>
+    <text x="24" y="394">Run passed, but what is live is behind main</text>
   </g>
 
   <g font-family="'SF Mono', Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" xml:space="preserve">
@@ -28,5 +29,13 @@
     <text x="24" y="302"><tspan fill="#ff6b80" font-weight="700">✗ CI failed</tspan><tspan fill="#8a8a8a"> · build · main  </tspan><tspan fill="#6ea8fe" text-decoration="underline">open run</tspan></text>
     <rect x="24" y="316" width="712" height="34" rx="8" fill="none" stroke="#4a4a4a"/>
     <text x="40" y="338" fill="#8a8a8a">&gt;</text>
+
+    <line x1="24" y1="366" x2="736" y2="366" stroke="#2c2c2c"/>
+
+    <!-- passed, with what is live -->
+    <text x="24" y="422"><tspan fill="#4eba65" font-weight="700">✓ CI passed</tspan><tspan fill="#8a8a8a"> · build · main  </tspan><tspan fill="#6ea8fe" text-decoration="underline">open run</tspan></text>
+    <text x="24" y="444" fill="#ffc107">live: abc1234, main is 3 commits ahead</text>
+    <rect x="24" y="458" width="712" height="34" rx="8" fill="none" stroke="#4a4a4a"/>
+    <text x="40" y="480" fill="#8a8a8a">&gt;</text>
   </g>
 </svg>

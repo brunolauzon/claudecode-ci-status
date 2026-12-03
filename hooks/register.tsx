@@ -1,7 +1,10 @@
 import { atom, read, update } from 'claude-code'
 import type { Hook, Register } from 'claude-code'
 
-import type { Tone, View } from '../types'
+import type { Live, Tone, View } from '../types'
+
+import { describeLive, extractSha, isSafeBranch, parseCompare, parseConfig } from './live'
+import type { CompareResult, LiveConfig } from './live'
 
 type Dollar = Parameters<Hook<'session.start'>>[0]
 
@@ -35,6 +38,9 @@ const GH_GAP_MS = 15_000
 const REST_GAP_MS = 180_000
 const AFTER_PUSH_MS = 5_000
 const HTTP_TIMEOUT_MS = 15_000
+// The live page is the project's own server: ask it at most this often.
+const LIVE_GAP_MS = 30_000
+const CONFIG_PATH = '.claude/ci-status.json'
 const PUSHES = /\bgit\s+push\b|\bgh\s+(pr|workflow|run)\b/
 const GITHUB_REMOTE = /github\.com[:/]+([^/\s]+)\/([^/\s]+?)(?:\.git)?\s*$/
 const RUN_FIELDS = 'status,conclusion,workflowName,displayTitle,headBranch,url'
@@ -51,6 +57,9 @@ let lastAt = 0
 let isRest = false
 let isLive = false
 let isBusy = false
+let liveFor = ''
+let liveAt = 0
+let liveCache: Live | null = null
 
 const look = (run: Run): { icon: string; label: string; tone: Tone } => {
   if (run.status !== 'completed') {
@@ -135,6 +144,107 @@ async function fetchRun(
   }
 }
 
+// The branch live is compared with: the config's, else origin's default.
+async function baseBranch($: Dollar, root: string, config: LiveConfig): Promise<string> {
+  if (config.base !== null) return config.base
+
+  const ref = await $.process.run(['git', 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'], {
+    cwd: root,
+  })
+  const name = ref.exitCode === 0 ? ref.stdout.trim().replace(/^origin\//, '') : ''
+
+  return isSafeBranch(name) ? name : 'main'
+}
+
+// How far the branch tip is from the commit that is live, by GitHub's compare.
+async function compareLive(
+  $: Dollar,
+  root: string,
+  owner: string,
+  repo: string,
+  sha: string,
+  base: string,
+): Promise<CompareResult> {
+  const path = `repos/${owner}/${repo}/compare/${sha}...${base}`
+
+  if (!isRest) {
+    const ran = await $.process
+      .run(['gh', 'api', path], { cwd: root, timeoutMs: HTTP_TIMEOUT_MS })
+      .catch(() => undefined)
+
+    if (ran?.exitCode === 0) return parseCompare(ran.stdout) ?? 'failed'
+    if (ran !== undefined && /404|Not Found/i.test(ran.stderr)) return 'unknown'
+  }
+
+  const res = await $.http.fetch(`https://api.github.com/${path}`, {
+    headers: { Accept: 'application/vnd.github+json' },
+    timeoutMs: HTTP_TIMEOUT_MS,
+  })
+
+  if (res.status === 404) return 'unknown'
+
+  return res.ok ? (parseCompare(res.text) ?? 'failed') : 'failed'
+}
+
+async function readLive(
+  $: Dollar,
+  root: string,
+  owner: string,
+  repo: string,
+  config: LiveConfig,
+): Promise<Live> {
+  try {
+    const res = await $.http.fetch(config.url, {
+      headers: { Accept: 'application/json, text/plain' },
+      timeoutMs: HTTP_TIMEOUT_MS,
+    })
+
+    if (!res.ok) return { text: `live: ${config.host} answered ${res.status}`, tone: 'warning' }
+
+    const sha = extractSha(res.text, config.field)
+
+    if (sha === null) return { text: `live: no commit found at ${config.host}`, tone: 'warning' }
+
+    const base = await baseBranch($, root, config)
+
+    return describeLive(sha, base, await compareLive($, root, owner, repo, sha, base))
+  } catch {
+    return { text: `live: ${config.host} is unreachable`, tone: 'warning' }
+  }
+}
+
+// The "what is live" row: only for a project that has a .claude/ci-status.json
+// with a liveUrl. The server is asked at most every LIVE_GAP_MS.
+async function checkLive(
+  $: Dollar,
+  root: string,
+  owner: string,
+  repo: string,
+): Promise<Live | null> {
+  let text: string
+
+  try {
+    text = await $.fs.read(`${root}/${CONFIG_PATH}`)
+  } catch {
+    return null
+  }
+
+  const config = parseConfig(text)
+
+  if (config === null) return null
+  if ('problem' in config) return { text: `live: ${config.problem}`, tone: 'warning' }
+
+  const now = await $.clock.now()
+
+  if (liveCache !== null && liveFor === root && now - liveAt < LIVE_GAP_MS) return liveCache
+
+  liveFor = root
+  liveAt = now
+  liveCache = await readLive($, root, owner, repo, config)
+
+  return liveCache
+}
+
 async function lookup($: Dollar): Promise<Found> {
   const cwd = await $.session.cwd()
   const top = await $.process.run(['git', 'rev-parse', '--show-toplevel'], { cwd })
@@ -164,11 +274,20 @@ async function lookup($: Dollar): Promise<Found> {
   const isBranch = branch !== undefined && branch !== 'HEAD'
   const onBranch = isBranch ? await fetchRun($, root, owner, repo, branch) : undefined
   const run = onBranch ?? (await fetchRun($, root, owner, repo, undefined))
+  const live = await checkLive($, root, owner, repo)
+  const liveLine = live === null ? [] : [live.text]
 
   if (run === undefined) {
     return {
-      view: { icon: '○', label: 'no runs yet', tone: 'subtle', where: `${owner}/${repo}`, url: null },
-      detail: 'CI: workflows exist but have not run yet.',
+      view: {
+        icon: '○',
+        label: 'no runs yet',
+        tone: 'subtle',
+        where: `${owner}/${repo}`,
+        url: null,
+        live,
+      },
+      detail: ['CI: workflows exist but have not run yet.', ...liveLine].join('\n'),
       isLive: false,
     }
   }
@@ -180,6 +299,7 @@ async function lookup($: Dollar): Promise<Found> {
       ...shown,
       where: `${run.workflowName} · ${run.headBranch}`,
       url: run.url,
+      live,
     },
     detail: [
       `CI ${shown.icon} ${shown.label}`,
@@ -187,6 +307,7 @@ async function lookup($: Dollar): Promise<Found> {
       `Branch:   ${run.headBranch}`,
       `Run:      ${run.displayTitle}`,
       `Link:     ${run.url}`,
+      ...liveLine,
     ].join('\n'),
     isLive: run.status !== 'completed',
   }
@@ -217,6 +338,7 @@ async function refresh($: Dollar, isForced: boolean): Promise<void> {
       tone: 'warning' as const,
       where: 'run /ci for details',
       url: null,
+      live: null,
     }))
   } finally {
     isBusy = false
@@ -275,6 +397,7 @@ export const register: Register = on => {
   })
 
   on('command.run', { command: 'ci' }, async $ => {
+    liveAt = 0
     await refresh($, true)
 
     return { text: detail }
@@ -288,8 +411,10 @@ export const register: Register = on => {
     }
 
     const { Box, Link, Text } = $.ui.resolve(e)
+    // A view stored by an earlier version has no `live`.
+    const live = view.live ?? null
 
-    return (
+    const row = (
       <Box>
         <Text color={view.tone} weight="bold">
           {`${view.icon} CI ${view.label}`}
@@ -300,6 +425,19 @@ export const register: Register = on => {
         ) : (
           <Link href={view.url} label="open run" />
         )}
+      </Box>
+    )
+
+    if (live === null) {
+      return row
+    }
+
+    return (
+      <Box flexDirection="column">
+        {row}
+        <Box>
+          <Text color={live.tone}>{live.text}</Text>
+        </Box>
       </Box>
     )
   })
